@@ -182,6 +182,7 @@ function Dashboard({ user, onLogout, onUserUpdated }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const dashboardRequestController = useRef(null);
+  const pendingTransfer = useRef(null);
 
   const refreshDashboard = useCallback(async (signal) => {
     if (signal.aborted) return;
@@ -228,13 +229,21 @@ function Dashboard({ user, onLogout, onUserUpdated }) {
 
     const signal = dashboardRequestController.current?.signal;
     if (!signal || signal.aborted) return;
+    // Reuse the key when the same transfer is retried, so a lost response cannot charge twice.
+    const fingerprint = `${recipientId}:${parsedAmount}`;
+    if (pendingTransfer.current?.fingerprint !== fingerprint) {
+      pendingTransfer.current = { fingerprint, key: crypto.randomUUID() };
+    }
+
     setSending(true);
     try {
       await apiRequest('/api/transfers', {
         method: 'POST',
+        headers: { 'Idempotency-Key': pendingTransfer.current.key },
         body: JSON.stringify({ receiverId: Number(recipientId), amount: parsedAmount }),
         signal
       });
+      pendingTransfer.current = null;
       if (signal.aborted) return;
       const { user: updatedUser } = await apiRequest('/api/users/me', { signal });
       if (signal.aborted) return;

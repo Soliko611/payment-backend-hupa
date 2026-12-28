@@ -102,6 +102,15 @@ try {
   const reusedKeyResult = await sendTransfer(alice, bob.user.id, 11, retryKey);
   assert.equal(reusedKeyResult.response.status, 409, 'A key cannot be reused for a different request');
 
+  // More simultaneous failures than pooled connections must not exhaust the pool.
+  const rejectedTransfers = await Promise.all(
+    Array.from({ length: 30 }, () => sendTransfer(alice, bob.user.id, 1_000_000))
+  );
+  assert.ok(
+    rejectedTransfers.every(({ response }) => response.status === 409),
+    'Simultaneous insufficient-funds transfers must all return 409'
+  );
+
   const balances = await pool.query(
     'SELECT id, balance FROM users WHERE id = ANY($1::int[]) ORDER BY id',
     [testUserIds]
@@ -127,13 +136,14 @@ try {
   );
   assert.equal(audit.rows[0].transfer_count, 4, 'Only committed transfers should have transfer rows');
   assert.equal(audit.rows[0].success_count, 4, 'Every committed transfer should have a success audit row');
-  assert.equal(audit.rows[0].failure_count, 2, 'Both rejected operations should be audited');
+  assert.equal(audit.rows[0].failure_count, 32, 'Every rejected operation should be audited');
   assert.equal(audit.rows[0].replay_count, 1, 'The idempotent retry should be audited');
 
   console.log('Concurrency test passed:');
   console.log('- simultaneous double spending allowed exactly one withdrawal');
   console.log('- opposite-direction transfers completed without deadlock');
   console.log('- repeated idempotency key returned the original response');
+  console.log('- 30 simultaneous rejected transfers did not exhaust the connection pool');
   console.log(`- system invariant preserved: combined balance is ${totalBalance}`);
 } finally {
   try {

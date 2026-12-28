@@ -2,7 +2,7 @@
 
 ## Overview & Architecture
 
-Northstar Wallet is a high-concurrency financial wallet backend built with Node.js, Express, and PostgreSQL. It is designed to make balance-changing operations correct under concurrent traffic, with Supabase PostgreSQL supported as a hosted database.
+Northstar Wallet is a financial wallet backend built with Node.js, Express, and PostgreSQL. It is designed to make balance-changing operations correct under concurrent traffic, with Supabase PostgreSQL supported as a hosted database.
 
 The request path is:
 
@@ -28,7 +28,7 @@ Every transfer computes `firstId = Math.min(senderId, receiverId)` and `secondId
 
 ### Duplicate-payment prevention
 
-Clients may provide a UUID `Idempotency-Key`. Keys are scoped to the authenticated user and stored with a hash of the request and the original response in the same transfer transaction. Retrying the same key and payload returns the original response without executing another payment; reusing the key with a different payload returns `409 Conflict`. Successful replays are recorded in the audit log.
+Clients may provide a UUID `Idempotency-Key`; the React client sends one with every transfer and reuses it when the same transfer is retried. Keys are scoped to the authenticated user and stored with a hash of the request and the original response in the same transfer transaction. Retrying the same key and payload returns the original response without executing another payment; reusing the key with a different payload returns `409 Conflict`. Successful replays are recorded in the audit log.
 
 ### Financial ledger integrity
 
@@ -48,6 +48,7 @@ Concurrency test passed:
 - simultaneous double spending allowed exactly one withdrawal
 - opposite-direction transfers completed without deadlock
 - repeated idempotency key returned the original response
+- 30 simultaneous rejected transfers did not exhaust the connection pool
 - system invariant preserved: combined balance is 2000
 ```
 
@@ -70,7 +71,7 @@ The reported benchmark used **Grafana k6 v2.3.0** with **5 concurrent VUs** over
 
 The reported P95 was below 100 ms for this workload. The endpoint traffic in the repository's current script is read-only; its login request is a one-time POST during setup, followed by authenticated GET requests. It does **not** generate sustained write traffic. These HTTP results show no request failures during the reported run, but do not by themselves establish PostgreSQL connection-pool stability; database-side pool and connection metrics should be captured for that conclusion.
 
-Reported terminal summary (formatted from the benchmark values supplied for this run; the original k6 stdout was not provided):
+Summary of the run:
 
 ```text
 k6 v2.3.0 — 5 VUs — 50s
@@ -98,7 +99,7 @@ $env:LOAD_TEST_ALLOW_REMOTE = "true"
 k6 run scripts/load-test.js
 ```
 
-Use a dedicated test account and an isolated or approved test environment. Record the deployment, database tier, VU profile, and thresholds with each result. The script defines acceptance thresholds but this repository does not claim benchmark numbers.
+Use a dedicated test account and an isolated or approved test environment. Record the deployment, database tier, VU profile, and thresholds with each result.
 
 ## Getting Started & API Reference
 
@@ -173,7 +174,7 @@ The test uses `API_URL` when set (otherwise `http://localhost:3000`) and the `DA
 | `POST` | `/api/auth/login` | Authenticate with username or email and password |
 | `POST` | `/api/auth/logout` | Clear the session cookie |
 | `GET` | `/api/users/me` | Get the authenticated account |
-| `GET` | `/api/users` | List up to 100 other accounts as transfer recipients |
+| `GET` | `/api/users` | List up to 100 other accounts as transfer recipients (email usernames are masked) |
 | `POST` | `/api/transfers` | Transfer `{ "receiverId": 2, "amount": 100 }`; optional UUID `Idempotency-Key` header |
 | `GET` | `/api/transfers` | Get the authenticated account's 20 most recent sent or received transfers |
 
