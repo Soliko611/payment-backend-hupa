@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { pool } from '../config/db.js';
 import { HttpError } from '../utils/httpError.js';
+import { maskEmail } from '../utils/maskEmail.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const maxAccountId = 2_147_483_647; // PostgreSQL INT upper bound
 
 function createRequestHash(receiverId, amount) {
   return createHash('sha256')
@@ -14,8 +16,8 @@ function validateTransferData(senderId, receiverId, amount, idempotencyKey) {
   if (!Number.isSafeInteger(senderId) || senderId < 1) {
     throw new HttpError(401, 'Invalid authenticated user');
   }
-  if (!Number.isSafeInteger(receiverId) || receiverId < 1) {
-    throw new HttpError(400, 'receiverId must be a positive integer');
+  if (!Number.isSafeInteger(receiverId) || receiverId < 1 || receiverId > maxAccountId) {
+    throw new HttpError(400, 'receiverId must be a valid account id');
   }
   if (receiverId === senderId) {
     throw new HttpError(400, 'Cannot transfer funds to the same account');
@@ -229,6 +231,11 @@ export async function executeTransfer(senderId, receiverId, amount, idempotencyK
       }
     }
 
+    // The failure audit needs its own pooled connection. Release this one first:
+    // otherwise concurrent failures can hold every connection while waiting for another.
+    client?.release();
+    client = undefined;
+
     await throwAfterFailureAudit(senderId, receiverId, amount, error);
   } finally {
     client?.release();
@@ -256,6 +263,8 @@ export async function getTransferHistory(userId) {
   );
   return result.rows.map((transfer) => ({
     ...transfer,
+    sender_username: maskEmail(transfer.sender_username),
+    receiver_username: maskEmail(transfer.receiver_username),
     amount: String(transfer.amount)
   }));
 }

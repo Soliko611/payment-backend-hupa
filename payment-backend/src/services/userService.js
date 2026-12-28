@@ -1,5 +1,6 @@
 import { pool } from '../config/db.js';
 import { HttpError } from '../utils/httpError.js';
+import { maskEmail } from '../utils/maskEmail.js';
 
 export async function getUserById(userId) {
   const result = await pool.query(
@@ -18,5 +19,5 @@ export async function listUsers(excludedUserId) {
     'SELECT id, username FROM users WHERE id <> $1 ORDER BY username LIMIT 100',
     [excludedUserId]
   );
-  return result.rows;
+  return result.rows.map((user) => ({ ...user, username: maskEmail(user.username) }));
 }
